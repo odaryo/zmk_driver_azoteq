@@ -126,8 +126,13 @@ properties:
 
       The values are the raw coordinates from the chip, i.e. 0..(resolution - 1)
       when x-resolution / y-resolution are set. invert-x / invert-y / switch-xy
-      are applied by the chip itself, so they affect these coordinates too. The
-      resolution in effect is logged at init as "Active resolution: x=..., y=...".
+      are applied by the chip itself, so they affect these coordinates too.
+
+      The resolution in effect is logged at init as "Active resolution: x=...,
+      y=...", but note that those are the sensor axis registers: with switch-xy
+      set they do not tell you which range ends up on which reported axis. To
+      find that out, set this to "always" and read the coordinates logged for a
+      finger placed at each edge of the pad.
 
   single-tap:
     type: boolean
