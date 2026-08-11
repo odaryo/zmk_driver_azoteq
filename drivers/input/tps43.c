@@ -401,7 +401,7 @@ static void tps43_work_handler(struct k_work *work) {
     k_sem_take(&drv_data->lock, K_FOREVER);
 
     /*
-     * Read the whole contiguous block from GESTURE_EVENTS_0 through REL_Y in a
+     * Read the whole contiguous block from GESTURE_EVENTS_0 through ABS_Y in a
      * single I2C transaction instead of issuing several independent reads.
      * This is much cheaper on the bus. Byte offsets into the buffer:
      *   [0] GESTURE_EVENTS_0   (0x000D)
@@ -411,8 +411,14 @@ static void tps43_work_handler(struct k_work *work) {
      *   [4] NUM_FINGERS        (0x0011)
      *   [5..6] REL_X           (0x0012, big-endian)
      *   [7..8] REL_Y           (0x0014, big-endian)
+     *   [9..10] ABS_X          (0x0016, big-endian)
+     *   [11..12] ABS_Y         (0x0018, big-endian)
+     *
+     * ABS_X/ABS_Y sit right after REL_Y, so covering them only makes this read
+     * four bytes longer - no extra I2C transaction, even when report-absolute
+     * is off.
      */
-    uint8_t touch_data[(TPS43_REG_REL_Y + 2) - TPS43_REG_GESTURE_EVENTS_0];
+    uint8_t touch_data[(TPS43_REG_ABS_Y + 2) - TPS43_REG_GESTURE_EVENTS_0];
     ret = read_sequence_registers(dev, TPS43_REG_GESTURE_EVENTS_0, touch_data,
                                   sizeof(touch_data));
     if (ret < 0) {
@@ -425,7 +431,29 @@ static void tps43_work_handler(struct k_work *work) {
     int16_t rel_x = (int16_t)((touch_data[5] << 8) | touch_data[6]);
     int16_t rel_y = (int16_t)((touch_data[7] << 8) | touch_data[8]);
 
+    uint16_t abs_x = (uint16_t)((touch_data[9] << 8) | touch_data[10]);
+    uint16_t abs_y = (uint16_t)((touch_data[11] << 8) | touch_data[12]);
+
     bool is_touching = (num_fingers > 0);
+    bool touch_started = is_touching && !drv_data->touching;
+
+    /*
+     * Absolute coordinates are reported before BTN_TOUCH on purpose: consumers
+     * (e.g. an edge-scroll input processor) latch on the touch-down event and
+     * need the contact position to be known by then. The coordinates are
+     * meaningless while no finger is down, so nothing is reported then.
+     *
+     * No sync flag here - ZMK's input listener sends a HID report on sync, and
+     * flagging these would emit one extra empty mouse report per touch. The
+     * BTN_TOUCH / REL_X / REL_Y events that follow carry the sync.
+     */
+    if (is_touching && (config->report_absolute == TPS43_ABS_ALWAYS ||
+                        (config->report_absolute == TPS43_ABS_TOUCHDOWN && touch_started))) {
+        LOG_DBG("Absolute position: x=%u, y=%u", abs_x, abs_y);
+        input_report_abs(dev, INPUT_ABS_X, abs_x, false, K_FOREVER);
+        input_report_abs(dev, INPUT_ABS_Y, abs_y, false, K_FOREVER);
+    }
+
     if (is_touching != drv_data->touching) {
         drv_data->touching = is_touching;
         LOG_INF("Touch state changed: %s", is_touching ? "down" : "up");
@@ -686,6 +714,18 @@ static int tps43_configure_device(const struct device *dev) {
             return ret;
         }
         LOG_INF("Y resolution set: %d", (uint16_t)config->y_resolution);
+    }
+
+    /*
+     * Read back the resolution actually in effect. Absolute coordinates are
+     * reported in these units, so this is what you need to know to configure
+     * anything that acts on them (and it also tells you which range ends up on
+     * which axis when switch-xy is set).
+     */
+    uint16_t x_res = 0, y_res = 0;
+    if (tps43_i2c_read_reg16(dev, TPS43_REG_X_RESOLUTION, &x_res) == 0 &&
+        tps43_i2c_read_reg16(dev, TPS43_REG_Y_RESOLUTION, &y_res) == 0) {
+        LOG_INF("Active resolution: x=%u, y=%u (absolute coordinates are 0..res-1)", x_res, y_res);
     }
 
     // swipe configuration (only if set in DT)
@@ -1458,6 +1498,7 @@ static int tps43_init(const struct device *dev) {
         .zoom_sensitivity = DT_INST_PROP_OR(inst, zoom_sensitivity, 100),                            \
         .enable_power_management = DT_INST_PROP_OR(inst, enable_power_management, true),             \
         .idle_sleep = DT_INST_PROP_OR(inst, idle_sleep, false),                                      \
+        .report_absolute = DT_INST_ENUM_IDX_OR(inst, report_absolute, TPS43_ABS_OFF),                \
         .filter_settings = DT_INST_PROP_OR(inst, filter_settings, 0x0F),                             \
         .filter_dynamic_bottom = DT_INST_PROP_OR(inst, filter_dynamic_bottom, -1),                    \
         .filter_dynamic_lower = DT_INST_PROP_OR(inst, filter_dynamic_lower, -1),                     \
