@@ -201,9 +201,9 @@ extern "C" {
  * Enum indices for the `report-absolute` devicetree property. Keep in sync with
  * the order of the enum values in the binding (DT_INST_ENUM_IDX returns the index).
  */
-#define TPS43_ABS_OFF       0  /* never report absolute coordinates (default) */
-#define TPS43_ABS_TOUCHDOWN 1  /* report only on the first report of a touch */
-#define TPS43_ABS_ALWAYS    2  /* report on every report while touching */
+#define TPS43_ABS_OFF       0
+#define TPS43_ABS_TOUCHDOWN 1
+#define TPS43_ABS_ALWAYS    2
 
 struct tps43_config {
     struct i2c_dt_spec i2c_bus;
@@ -231,8 +231,7 @@ struct tps43_config {
     bool enable_power_management;
     bool idle_sleep;
 
-    /* Enum index of the `report-absolute` property, see TPS43_ABS_* above */
-    uint8_t report_absolute;
+    uint8_t report_absolute; /* TPS43_ABS_* */
 
     uint8_t filter_settings;
     int16_t filter_dynamic_bottom;

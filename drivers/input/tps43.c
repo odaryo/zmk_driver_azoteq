@@ -434,7 +434,7 @@ static void tps43_work_handler(struct k_work *work) {
     int16_t rel_x = (int16_t)((touch_data[5] << 8) | touch_data[6]);
     int16_t rel_y = (int16_t)((touch_data[7] << 8) | touch_data[8]);
 
-    /* Zero unless report-absolute made the read cover them, see touch_data_len */
+    /* Zero unless the read covered them, see touch_data_len */
     uint16_t abs_x = (uint16_t)((touch_data[9] << 8) | touch_data[10]);
     uint16_t abs_y = (uint16_t)((touch_data[11] << 8) | touch_data[12]);
 
@@ -721,10 +721,9 @@ static int tps43_configure_device(const struct device *dev) {
     }
 
     /*
-     * Read back the resolution actually in effect. Absolute coordinates are
-     * reported in these units, so this is what you need to know to configure
-     * anything that acts on them (and it also tells you which range ends up on
-     * which axis when switch-xy is set).
+     * Absolute coordinates are reported in these units. Note that with
+     * switch-xy set these are still the sensor axes, so this does not tell you
+     * which range ends up on which reported axis.
      */
     uint16_t x_res = 0, y_res = 0;
     if (tps43_i2c_read_reg16(dev, TPS43_REG_X_RESOLUTION, &x_res) == 0 &&
