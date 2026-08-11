@@ -415,12 +415,15 @@ static void tps43_work_handler(struct k_work *work) {
      *   [11..12] ABS_Y         (0x0018, big-endian)
      *
      * ABS_X/ABS_Y sit right after REL_Y, so covering them only makes this read
-     * four bytes longer - no extra I2C transaction, even when report-absolute
-     * is off.
+     * four bytes longer - no extra I2C transaction. They are only read when
+     * report-absolute asks for them, so the default configuration keeps the
+     * exact same bus traffic as before.
      */
-    uint8_t touch_data[(TPS43_REG_ABS_Y + 2) - TPS43_REG_GESTURE_EVENTS_0];
-    ret = read_sequence_registers(dev, TPS43_REG_GESTURE_EVENTS_0, touch_data,
-                                  sizeof(touch_data));
+    uint8_t touch_data[(TPS43_REG_ABS_Y + 2) - TPS43_REG_GESTURE_EVENTS_0] = {0};
+    const size_t touch_data_len = (config->report_absolute == TPS43_ABS_OFF)
+                                      ? (TPS43_REG_ABS_X - TPS43_REG_GESTURE_EVENTS_0)
+                                      : sizeof(touch_data);
+    ret = read_sequence_registers(dev, TPS43_REG_GESTURE_EVENTS_0, touch_data, touch_data_len);
     if (ret < 0) {
         LOG_ERR("Touch data read error: %d", ret);
         goto done;
@@ -431,6 +434,7 @@ static void tps43_work_handler(struct k_work *work) {
     int16_t rel_x = (int16_t)((touch_data[5] << 8) | touch_data[6]);
     int16_t rel_y = (int16_t)((touch_data[7] << 8) | touch_data[8]);
 
+    /* Zero unless report-absolute made the read cover them, see touch_data_len */
     uint16_t abs_x = (uint16_t)((touch_data[9] << 8) | touch_data[10]);
     uint16_t abs_y = (uint16_t)((touch_data[11] << 8) | touch_data[12]);
 
